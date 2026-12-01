@@ -10,7 +10,7 @@ let package = Package(
         .library(name: "HanzalaomatorCore", targets: ["HanzalaomatorCore"])
     ],
     dependencies: [
-        .package(url: "https://github.com/jedisct1/swift-sodium.git", exact: "0.11.0")
+        .package(url: "https://github.com/jedisct1/swift-sodium.git", exact: "0.12.0")
     ],
     targets: [
         .target(
