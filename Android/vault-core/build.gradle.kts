@@ -21,7 +21,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 
     testImplementation(kotlin("test"))
-    testImplementation("com.goterl:lazysodium-java:5.1.4")
+    testImplementation("com.goterl:lazysodium-java:5.2.0")
     testImplementation("net.java.dev.jna:jna:5.14.0")
 }
 
