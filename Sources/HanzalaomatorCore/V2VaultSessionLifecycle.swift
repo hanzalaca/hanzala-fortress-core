@@ -109,9 +109,17 @@ public final class V2VaultSessionLifecycle {
     /// concealed-mode selector: the password selects the slot inside the generic
     /// v2 envelope.
     @discardableResult
-    public func open(at root: URL, password: String) throws -> V2VaultLifecycleOpenResult {
+    public func open(
+        at root: URL,
+        password: String,
+        acceptingOlderCopy: Bool = false
+    ) throws -> V2VaultLifecycleOpenResult {
         try performOpen {
-            try sessionStore.openSession(at: root, password: password)
+            try sessionStore.openSession(
+                at: root,
+                password: password,
+                acceptingOlderCopy: acceptingOlderCopy
+            )
         }
     }
 
@@ -121,12 +129,14 @@ public final class V2VaultSessionLifecycle {
     @discardableResult
     public func openRecovery(
         at root: URL,
-        recoveryKey: String
+        recoveryKey: String,
+        acceptingOlderCopy: Bool = false
     ) throws -> V2VaultLifecycleOpenResult {
         try performOpen {
             try recoverySessionCoordinator.openSession(
                 at: root,
-                recoveryKey: recoveryKey
+                recoveryKey: recoveryKey,
+                acceptingOlderCopy: acceptingOlderCopy
             )
         }
     }
@@ -241,6 +251,29 @@ public final class V2VaultSessionLifecycle {
     public func verifyEntryIntegrity(id entryID: UUID) throws {
         let session = try activeSession()
         try sessionStore.verifyEntryIntegrity(id: entryID, in: session)
+    }
+
+    /// Checks every file of the unlocked vault: each object's AEAD tag and, for a
+    /// chunked file, every chunk and the whole-file digest. Writes nothing and keeps
+    /// no plaintext. A file that fails is reported, not thrown, so one damaged file
+    /// does not hide the state of the others. Only the unlocked access path is
+    /// checked; the report says nothing about any other one.
+    public func verifyVaultIntegrity(
+        progress: ((Int, Int) -> Void)? = nil
+    ) throws -> V2VaultIntegrityReport {
+        let session = try activeSession()
+        let entries = try sessionStore.listEntries(in: session)
+        var damaged: [UUID] = []
+        for (index, entry) in entries.enumerated() {
+            do {
+                try sessionStore.verifyEntryIntegrity(id: entry.id, in: session)
+            } catch {
+                guard isUnlocked else { throw V2VaultSessionLifecycleError.locked }
+                damaged.append(entry.id)
+            }
+            progress?(index + 1, entries.count)
+        }
+        return V2VaultIntegrityReport(checkedEntryCount: entries.count, damagedEntryIDs: damaged)
     }
 
     @discardableResult
@@ -372,5 +405,18 @@ public final class V2VaultSessionLifecycle {
             accessID: session.accessID,
             role: session.role
         )
+    }
+}
+
+/// The result of `V2VaultSessionLifecycle.verifyVaultIntegrity`.
+public struct V2VaultIntegrityReport: Equatable, Sendable {
+    public let checkedEntryCount: Int
+    public let damagedEntryIDs: [UUID]
+
+    public var isIntact: Bool { damagedEntryIDs.isEmpty }
+
+    public init(checkedEntryCount: Int, damagedEntryIDs: [UUID]) {
+        self.checkedEntryCount = checkedEntryCount
+        self.damagedEntryIDs = damagedEntryIDs
     }
 }
