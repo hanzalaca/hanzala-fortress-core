@@ -26,6 +26,10 @@ Every cryptographic use must be discoverable and attributable. The inventory tra
 
 The inventory contains metadata only. Never place live keys, passwords, recovery secrets, tokens, credentials, plaintext source material, or secret values in it.
 
+### Backup / archive formats
+
+- **Vault transfer pack `.hzpack` v1** (`Docs/V2-VAULT-TRANSFER-PACK.md`): SHA-256 (CryptoKit on Apple platforms, `java.security.MessageDigest` on Android, `hashlib` in the Python reference) over each entry and the whole pack, for damage detection only. No key, no new encryption: the pack copies already-encrypted v2 objects byte for byte, so its protection is the v2 vault's own (Argon2id slots, XChaCha20-Poly1305 objects). Affected by a migration of the v2 object format; the pack version is checked on read.
+
 ## Crypto agility
 
 Cryptographic choices must remain behind explicit versioned boundaries so storage formats, key wrapping, signatures, authentication and transport can migrate independently. Persistent encrypted formats must carry non-secret version/algorithm identifiers sufficient for deterministic migration without guessing.

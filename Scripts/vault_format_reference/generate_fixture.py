@@ -12,6 +12,7 @@ import shutil
 import sys
 import uuid
 
+import hzpack
 import hzv2
 
 SEED = b"hanzalaomator/v2-format-vectors/seed-1"
@@ -263,6 +264,10 @@ def main():
     with open(os.path.join(out, "vectors.json"), "w", encoding="utf-8") as handle:
         json.dump(vectors, handle, indent=2, sort_keys=True, ensure_ascii=False)
         handle.write("\n")
+    transfer_pack = os.path.join(out, "vault.hzpack")
+    if os.path.exists(transfer_pack):
+        os.remove(transfer_pack)
+    hzpack.pack(root, transfer_pack)
     print("wrote", out)
 
 
