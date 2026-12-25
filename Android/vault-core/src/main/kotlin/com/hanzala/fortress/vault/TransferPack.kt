@@ -59,6 +59,7 @@ object TransferPack {
                 var done = 0L
                 for (entry in entries) {
                     val content = readRegular(entry.file, limit(entry.path))
+                    if (content.size.toLong() != entry.size) throw TransferPackException("vault changed during export")
                     val name = entry.path.toByteArray(Charsets.UTF_8)
                     emit(
                         ByteBuffer.allocate(2 + name.size + 8 + 32)
@@ -91,10 +92,11 @@ object TransferPack {
         if (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) throw TransferPackException("destination exists")
         val parent = destination.toAbsolutePath().parent ?: throw TransferPackException("no destination folder")
         val staging = parent.resolve(".hanzala-transfer-stage-${UUID.randomUUID().toString().uppercase()}")
-        Files.createDirectory(staging)
+        createPrivateDirectory(staging)
         var published = false
+        var createdDestination = false
         try {
-            val pool = Files.createDirectory(staging.resolve(V2Format.POOL_DIRECTORY))
+            val pool = createPrivateDirectory(staging.resolve(V2Format.POOL_DIRECTORY))
             var done = 0L
             read(pack) { path, content ->
                 createNew(staging.resolve(path)).use { channel ->
@@ -106,20 +108,40 @@ object TransferPack {
             }
             syncDirectory(pool)
             syncDirectory(staging)
-            if (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) throw TransferPackException("destination exists")
-            Files.move(staging, destination, StandardCopyOption.ATOMIC_MOVE)
+            // Java has no rename-without-replace, and rename() replaces an empty
+            // folder. So the destination is created new (this fails if anything is
+            // there), the pool moves in, and the envelope moves last: the folder is
+            // a vault only once everything else is in place.
+            try {
+                createPrivateDirectory(destination)
+            } catch (e: java.nio.file.FileAlreadyExistsException) {
+                throw TransferPackException("destination exists")
+            }
+            createdDestination = true
+            Files.move(staging.resolve(V2Format.POOL_DIRECTORY), destination.resolve(V2Format.POOL_DIRECTORY), StandardCopyOption.ATOMIC_MOVE)
+            Files.move(staging.resolve(V2Format.ENVELOPE_NAME), destination.resolve(V2Format.ENVELOPE_NAME), StandardCopyOption.ATOMIC_MOVE)
+            syncDirectory(destination)
             published = true
+            Files.delete(staging)
             syncDirectory(parent)
             return summary
         } finally {
-            if (!published) deleteTree(staging)
+            if (!published) {
+                deleteTree(staging)
+                if (createdDestination) deleteTree(destination)
+            }
         }
     }
 
     private fun read(pack: Path, sink: ((String, ByteArray) -> Unit)?): Summary {
         if (!Files.isRegularFile(pack, LinkOption.NOFOLLOW_LINKS)) throw TransferPackException("not a transfer pack")
         val whole = MessageDigest.getInstance("SHA-256")
-        Files.newInputStream(pack).buffered(1 shl 20).use { raw ->
+        val channel = try {
+            FileChannel.open(pack, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)
+        } catch (e: java.io.IOException) {
+            throw TransferPackException("not a transfer pack")
+        }
+        java.nio.channels.Channels.newInputStream(channel).buffered(1 shl 20).use { raw ->
             val input = DataInputStream(raw)
             fun take(count: Int, hashed: Boolean = true): ByteArray {
                 val bytes = ByteArray(count)
@@ -223,6 +245,13 @@ object TransferPack {
             return buffer.array()
         }
     }
+
+    private fun createPrivateDirectory(path: Path): Path =
+        if ("posix" in path.fileSystem.supportedFileAttributeViews()) {
+            Files.createDirectory(path, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
+        } else {
+            Files.createDirectory(path)
+        }
 
     private fun createNew(path: Path): FileChannel {
         val options = setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)

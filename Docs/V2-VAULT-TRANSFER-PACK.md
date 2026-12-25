@@ -67,7 +67,9 @@ Python, Swift and Kotlin (checked against `Tests/HanzalaomatorCoreTests/Fixtures
    next to the destination. Every file is created new and forced to disk. Every check of
    step 1 is repeated, so a pack changed between the two reads is still refused.
 3. **Publish:** the staging folder is renamed to the destination, which must not exist
-   (`RENAME_EXCL` on Apple platforms). Nothing ever overwrites an existing vault.
+   (`RENAME_EXCL` on Apple platforms). Java has no rename-without-replace, so Android
+   creates the destination folder new (failing if anything is there), moves `objects/`
+   in, and moves `vault.hanzala` in last. Nothing ever overwrites an existing vault.
 4. **Unlock and full integrity check** with the vault's own password.
 5. The app suggests deleting the pack from wherever the user put it.
 
@@ -79,7 +81,9 @@ access path: the AEAD tag of its object, and for a chunked file every chunk and 
 whole-file SHA-256 (the existing `verifyEntryIntegrity` / `verifyWholeFile`). Plaintext is
 never written anywhere and is wiped after use. A damaged entry is reported by its ID; the
 check carries on with the others. Only the unlocked access path is checked, and the
-report says nothing about whether any other access path exists.
+report says nothing about whether any other access path exists. The app therefore says "all files of
+this vault are intact", never that the whole folder is, and an import shows "checked"
+only after the copy is unlocked and this check has passed.
 
 ## What the digests do and do not do
 
