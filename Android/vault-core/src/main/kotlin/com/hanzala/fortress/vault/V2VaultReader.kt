@@ -186,6 +186,25 @@ class V2VaultReader(private val sodium: Sodium, private val root: Path) {
             if (!MessageDigest.isEqual(digest.digest(), manifest.sha256Digest)) throw VaultFormatException("digest mismatch")
         }
 
+        /**
+         * Swift `verifyVaultIntegrity`: checks every entry of this access path (each
+         * object's AEAD tag, and for a chunked file every chunk and the whole-file
+         * digest). Plaintext goes nowhere and is wiped. A failing entry is reported,
+         * not thrown; nothing is said about any other access path.
+         */
+        fun verifyIntegrity(progress: ((Int, Int) -> Unit)? = null): IntegrityReport {
+            val damaged = mutableListOf<UUID>()
+            entries.forEachIndexed { index, entry ->
+                try {
+                    readEntry(entry, DiscardingOutput)
+                } catch (e: Exception) {
+                    damaged += entry.id
+                }
+                progress?.invoke(index + 1, entries.size)
+            }
+            return IntegrityReport(entries.size, damaged)
+        }
+
         private fun openKind(name: String, kind: PoolObjectKind): ByteArray {
             val opened = codec.open(readObject(name), key.masterKey, name)
             if (opened.kind != kind) {
