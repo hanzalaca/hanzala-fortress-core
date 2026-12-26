@@ -14,7 +14,8 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.util.UUID
 
-class TransferPackException(message: String) : Exception(message)
+/** [notATransferPack]: the file is not a pack this version reads, as opposed to a damaged one. */
+class TransferPackException(message: String, val notATransferPack: Boolean = false) : Exception(message)
 
 /**
  * Swift `V2VaultTransferPack`: the whole vault as one `.hzpack` file and back,
@@ -134,12 +135,12 @@ object TransferPack {
     }
 
     private fun read(pack: Path, sink: ((String, ByteArray) -> Unit)?): Summary {
-        if (!Files.isRegularFile(pack, LinkOption.NOFOLLOW_LINKS)) throw TransferPackException("not a transfer pack")
+        if (!Files.isRegularFile(pack, LinkOption.NOFOLLOW_LINKS)) throw TransferPackException("not a transfer pack", notATransferPack = true)
         val whole = MessageDigest.getInstance("SHA-256")
         val channel = try {
             FileChannel.open(pack, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)
         } catch (e: java.io.IOException) {
-            throw TransferPackException("not a transfer pack")
+            throw TransferPackException("not a transfer pack", notATransferPack = true)
         }
         java.nio.channels.Channels.newInputStream(channel).buffered(1 shl 20).use { raw ->
             val input = DataInputStream(raw)
@@ -155,8 +156,8 @@ object TransferPack {
             }
             val header = ByteBuffer.wrap(take(16))
             val magic = ByteArray(8).also { header.get(it) }
-            if (!magic.contentEquals(MAGIC)) throw TransferPackException("not a transfer pack")
-            if (header.int != VERSION) throw TransferPackException("unsupported pack version")
+            if (!magic.contentEquals(MAGIC)) throw TransferPackException("not a transfer pack", notATransferPack = true)
+            if (header.int != VERSION) throw TransferPackException("unsupported pack version", notATransferPack = true)
             val count = header.int.toLong() and 0xffffffffL
             if (count < 1 || count > MAX_ENTRIES) throw TransferPackException("invalid entry count")
             var previous: ByteArray? = null

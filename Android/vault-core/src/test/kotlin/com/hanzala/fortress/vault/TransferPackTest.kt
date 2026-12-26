@@ -94,6 +94,40 @@ class TransferPackTest {
     }
 
     @Test
+    fun aFileThatIsNotAPackIsToldApartFromADamagedPack() {
+        val text = Files.write(scratch.resolve("notes.hzpack"), "just text, not a pack".toByteArray())
+        assertTrue(assertFailsWith<TransferPackException> { TransferPack.verify(text) }.notATransferPack)
+        val bytes = Files.readAllBytes(committedPack)
+        val short = Files.write(scratch.resolve("short2.hzpack"), bytes.copyOf(bytes.size - 1))
+        assertFalse(assertFailsWith<TransferPackException> { TransferPack.verify(short) }.notATransferPack)
+    }
+
+    @Test
+    fun writerSessionNamesADamagedFile() {
+        val vault = scratch.resolve("session-damaged")
+        TransferPack.importPack(committedPack, vault)
+        val victim = V2VaultWriter(JvmSodium, vault).openSession(password, acceptingOlderCopy = true).use { it.entries.first() }
+        val objectFile = vault.resolve(V2Format.POOL_DIRECTORY).resolve(victim.opaqueObjectName)
+        val sealed = Files.readAllBytes(objectFile)
+        sealed[sealed.size - 1] = (sealed[sealed.size - 1].toInt() xor 1).toByte()
+        Files.write(objectFile, sealed)
+        V2VaultWriter(JvmSodium, vault).openSession(password, acceptingOlderCopy = true).use { session ->
+            assertEquals(listOf(victim.id), session.verifyIntegrity().damagedEntryIDs)
+        }
+    }
+
+    @Test
+    fun writerSessionChecksIntegrityToo() {
+        val vault = scratch.resolve("session")
+        TransferPack.importPack(committedPack, vault)
+        V2VaultWriter(JvmSodium, vault).openSession(password, acceptingOlderCopy = true).use { session ->
+            val report = session.verifyIntegrity()
+            assertTrue(report.isIntact)
+            assertEquals(session.entries.size, report.checkedEntryCount)
+        }
+    }
+
+    @Test
     fun legacyVaultsAreRefused() {
         val vault = scratch.resolve("legacy")
         TransferPack.importPack(committedPack, vault)

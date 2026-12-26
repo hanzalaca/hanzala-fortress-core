@@ -484,6 +484,16 @@ class V2VaultSession internal constructor(
         reader.OpenedVault(vaultID, AccessKey(role, key.copyOf()), metadata).use { it.readEntryToFile(current, destination) }
     }
 
+    /**
+     * Swift `verifyVaultIntegrity`: checks every live entry of this access path
+     * (see [V2VaultReader.OpenedVault.verifyIntegrity]). Plaintext goes nowhere.
+     */
+    fun verifyIntegrity(progress: ((Int, Int) -> Unit)? = null): IntegrityReport {
+        val metadata = validatedMetadata()
+        val reader = V2VaultReader(writer.sodiumForSessions, writer.rootForSessions)
+        return reader.OpenedVault(vaultID, AccessKey(role, key.copyOf()), metadata).use { it.verifyIntegrity(progress) }
+    }
+
     /** Completes or aborts authenticated pending work of this access path (runs on open). */
     fun recover(): RecoveryReport {
         validatedMetadata()
